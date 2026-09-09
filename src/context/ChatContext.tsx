@@ -1,6 +1,6 @@
 'use client';
 
-import React, { createContext, useContext, useState, useRef, useCallback, useEffect } from 'react';
+import React, { createContext, useContext, useState, useRef, useCallback } from 'react';
 import { Character, Message, ChatState, ChatContextType } from '@/types/chat';
 import { parseReply, enhanceImagePrompt } from '@/utils/parseReply';
 import { cleanTextForSpeech } from '@/utils/cleanText';
@@ -140,7 +140,11 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
           if (ttsResponse.ok) {
             const { audioUri } = await ttsResponse.json();
-            updateMessage(characterMessage.id, { audioUri, type: 'voice' });
+            // 只有拿到真实的 audioUri 才更新为语音消息，避免 Mock 模式下显示无效的播放按钮
+            if (audioUri) {
+              // 设置 shouldAutoPlay 让 VoicePlayer 自动播放
+              updateMessage(characterMessage.id, { audioUri, type: 'voice', shouldAutoPlay: true });
+            }
           }
         } catch (err) {
           console.error('TTS failed:', err);

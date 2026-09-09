@@ -26,6 +26,8 @@ export interface Message {
   imageUri?: string;
   imagePrompt?: string;
   timestamp: number;
+  // 语音生成后自动播放（播放后由 VoicePlayer 清除）
+  shouldAutoPlay?: boolean;
 }
 
 // 聊天状态

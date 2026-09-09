@@ -20,9 +20,12 @@ import {
   Twitter,
 } from "lucide-react";
 import { useState } from "react";
+import { useChat } from "@/context/ChatContext";
+import { characters } from "@/data/characters";
 
 const teamMembers = [
   {
+    characterId: "warm-boy",
     name: "林屿",
     role: "温柔学长",
     bio: "阳光温暖，总是能给人安全感",
@@ -38,6 +41,7 @@ const teamMembers = [
     },
   },
   {
+    characterId: "cool-guy",
     name: "顾冽",
     role: "高冷总监",
     bio: "外冷内热，事业有成的霸道总裁",
@@ -53,6 +57,7 @@ const teamMembers = [
     },
   },
   {
+    characterId: "sunshine",
     name: "苏晨",
     role: "阳光大男孩",
     bio: "活力四射，笑容能治愈一切",
@@ -68,6 +73,7 @@ const teamMembers = [
     },
   },
   {
+    characterId: "artsy",
     name: "沈默",
     role: "文艺音乐人",
     bio: "才华横溢，用音乐表达情感",
@@ -108,7 +114,7 @@ const itemVariants: Variants = {
   },
 };
 
-function TeamMemberCard({ member }: { member: (typeof teamMembers)[0] }) {
+function TeamMemberCard({ member, onSelect }: { member: (typeof teamMembers)[0]; onSelect: () => void }) {
   const [isHovered, setIsHovered] = useState(false);
   const mouseX = useMotionValue(0);
   const mouseY = useMotionValue(0);
@@ -146,7 +152,8 @@ function TeamMemberCard({ member }: { member: (typeof teamMembers)[0] }) {
         onMouseMove={handleMouseMove}
         onMouseEnter={() => setIsHovered(true)}
         onMouseLeave={handleMouseLeave}
-        className="group relative"
+        onClick={onSelect}
+        className="group relative cursor-pointer"
       >
         <Card className="relative overflow-hidden rounded-3xl border border-border/60 bg-card backdrop-blur-xl transition-shadow duration-500">
           <motion.div
@@ -310,6 +317,14 @@ function TeamMemberCard({ member }: { member: (typeof teamMembers)[0] }) {
 
 export function TeamSectionBlock() {
   const shouldReduceMotion = useReducedMotion();
+  const { selectCharacter } = useChat();
+
+  const handleSelect = (characterId: string) => {
+    const character = characters.find((c) => c.id === characterId);
+    if (character) {
+      selectCharacter(character);
+    }
+  };
 
   return (
     <section
@@ -389,7 +404,11 @@ export function TeamSectionBlock() {
           className="grid gap-8 sm:grid-cols-2 lg:grid-cols-2"
         >
           {teamMembers.map((member, index) => (
-            <TeamMemberCard key={index} member={member} />
+            <TeamMemberCard
+              key={index}
+              member={member}
+              onSelect={() => handleSelect(member.characterId)}
+            />
           ))}
         </motion.div>
         <motion.div
@@ -405,6 +424,7 @@ export function TeamSectionBlock() {
             </p>
             <Button
               size="lg"
+              onClick={() => handleSelect("warm-boy")}
               className="group relative overflow-hidden rounded-full bg-primary px-10 py-6 text-primary-foreground shadow-lg shadow-primary/25 transition-transform duration-300 hover:translate-y-[-2px]"
             >
               <motion.span

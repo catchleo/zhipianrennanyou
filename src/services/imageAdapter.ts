@@ -31,7 +31,7 @@ const mockImages = [
 
 // 模拟适配器
 export class MockImageAdapter implements ImageAdapter {
-  async generate(request: ImageRequest): Promise<ImageResponse> {
+  async generate(_request: ImageRequest): Promise<ImageResponse> {
     const requestId = generateRequestId();
     const startTime = Date.now();
 

@@ -16,8 +16,8 @@ export function GlowingEffect({
   spread = 40,
   glow = true,
   disabled = false,
-  proximity = 64,
-  inactiveZone = 0.01,
+  proximity: _proximity = 64,
+  inactiveZone: _inactiveZone = 0.01,
   borderWidth = 3,
 }: GlowingEffectProps) {
   const ref = useRef<HTMLDivElement>(null);

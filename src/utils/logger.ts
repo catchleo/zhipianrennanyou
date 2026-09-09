@@ -1,5 +1,5 @@
-export type FunctionType = 'chat' | 'image';
-export type ProviderType = 'gemini-3-flash-preview' | 'doubao-seedream-5-0-260128' | 'mock' | 'doubao-seed-2-0-pro-260215';
+export type FunctionType = 'chat' | 'image' | 'tts';
+export type ProviderType = 'gemini-3-flash-preview' | 'doubao-seedream-5-0-260128' | 'mock' | 'doubao-seed-2-0-pro-260215' | 'volcano-bigtts' | 'seed-audio-1.0';
 export type StageType = 'start' | 'end' | 'error';
 
 export interface LogEntry {

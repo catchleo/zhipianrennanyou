@@ -4,7 +4,7 @@ import React, { useState, useRef, useEffect } from 'react';
 import { useChat } from '@/context/ChatContext';
 import { MessageBubble } from './MessageBubble';
 import { TypingIndicator } from './TypingIndicator';
-import { Send, ArrowLeft, Image as ImageIcon, Loader2 } from 'lucide-react';
+import { Send, ArrowLeft, Loader2 } from 'lucide-react';
 
 const characterAvatars: Record<string, string> = {
   'warm-boy': '👦',
@@ -14,7 +14,7 @@ const characterAvatars: Record<string, string> = {
 };
 
 export const ChatScreen: React.FC = () => {
-  const { chatState, sendMessage, resetChat } = useChat();
+  const { chatState, sendMessage, resetChat, updateMessage } = useChat();
   const [inputValue, setInputValue] = useState('');
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
@@ -26,6 +26,11 @@ export const ChatScreen: React.FC = () => {
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [chatState.messages, chatState.isTyping]);
+
+  // 清除自动播放标记（播放完成后调用，避免重复自动播放）
+  const handleClearAutoPlay = (messageId: string) => {
+    updateMessage(messageId, { shouldAutoPlay: false });
+  };
 
   // 处理发送
   const handleSend = () => {
@@ -101,6 +106,7 @@ export const ChatScreen: React.FC = () => {
             key={message.id}
             message={message}
             characterAvatar={characterAvatar}
+            onClearAutoPlay={handleClearAutoPlay}
           />
         ))}
 

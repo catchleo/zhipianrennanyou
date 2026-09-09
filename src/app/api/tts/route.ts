@@ -1,8 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { TTSClient, Config, HeaderUtils } from 'coze-coding-dev-sdk';
+import { createTtsAdapter } from '@/services/ttsAdapter';
 
 export const runtime = 'nodejs';
-export const maxDuration = 15;
+export const maxDuration = 20;
 
 export async function POST(request: NextRequest) {
   try {
@@ -15,26 +15,19 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const customHeaders = HeaderUtils.extractForwardHeaders(request.headers);
-    const config = new Config({ timeout: 12000 });
-    const client = new TTSClient(config, customHeaders);
+    const adapter = createTtsAdapter();
+    const result = await adapter.synthesize({ text, speaker, uid });
 
-    const response = await client.synthesize({
-      uid,
-      text,
-      speaker,
-      audioFormat: 'mp3',
-      sampleRate: 24000,
-    });
-
+    // 兼容 Mock 模式（audioUri 为空）：返回 200 但带空 audioUri，
+    // 前端 ChatContext 检测到空值会跳过语音按钮渲染，不影响聊天和图片
     return NextResponse.json({
-      audioUri: response.audioUri,
-      audioSize: response.audioSize,
+      audioUri: result.audioUri || '',
+      audioSize: result.audioSize || 0,
     });
   } catch (error) {
     console.error('TTS API error:', error);
     return NextResponse.json(
-      { error: 'Failed to synthesize speech' },
+      { error: 'Failed to synthesize speech', audioUri: '' },
       { status: 500 }
     );
   }

@@ -6,7 +6,7 @@ export const maxDuration = 30;
 
 export async function POST(request: NextRequest) {
   try {
-    const { characterId, systemPrompt, messages } = await request.json();
+    const { systemPrompt, messages } = await request.json();
 
     if (!systemPrompt || !messages) {
       return NextResponse.json(
