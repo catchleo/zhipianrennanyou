@@ -2,7 +2,9 @@ import { NextRequest, NextResponse } from 'next/server';
 import { createTtsAdapter } from '@/services/ttsAdapter';
 
 export const runtime = 'nodejs';
-export const maxDuration = 20;
+// 火山 seed-audio-1.0 语音合成实测耗时 17~28 秒，
+// Vercel serverless 函数超时需大于该值，否则线上 TTS 会被杀掉导致无语音
+export const maxDuration = 60;
 
 export async function POST(request: NextRequest) {
   try {

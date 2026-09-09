@@ -2,7 +2,8 @@ import { NextRequest, NextResponse } from 'next/server';
 import { createChatAdapter } from '@/services/chatAdapter';
 
 export const runtime = 'nodejs';
-export const maxDuration = 30;
+// 豆包 Seed 2.0 Pro 对话实测 9~14 秒，留足余量避免 Vercel 上超时
+export const maxDuration = 60;
 
 export async function POST(request: NextRequest) {
   try {
