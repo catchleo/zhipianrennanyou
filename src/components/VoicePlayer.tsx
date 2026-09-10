@@ -1,7 +1,8 @@
 'use client';
 
-import React, { useState, useRef, useEffect } from 'react';
+import React, { useState, useRef, useEffect, useCallback } from 'react';
 import { Play, Pause, Loader2 } from 'lucide-react';
+import { getAudioContext, unlockAudio } from '@/utils/audioUnlock';
 
 interface VoicePlayerProps {
   audioUri: string;
@@ -12,6 +13,18 @@ interface VoicePlayerProps {
   onAutoPlayDone?: () => void;
 }
 
+/**
+ * 语音播放器
+ *
+ * 为什么不用 HTMLAudioElement.play() 自动播放：
+ * 浏览器 Autoplay Policy 会拦截脱离用户手势的有声媒体播放，而 TTS 返回在
+ * 发送消息 20~30 秒后，早已脱离手势；即使把 <audio> 接入 WebAudio
+ * （MediaElementSourceNode），Chrome 对媒体元素源仍套用 autoplay 限制。
+ *
+ * 解法：把音频解码为 AudioBuffer，用 AudioBufferSourceNode 播放。
+ * 纯 Web Audio 音源只受 AudioContext 状态管控——context 已在用户点发送时的
+ * 手势中 resume 为 running，之后任意时刻 BufferSource.start() 都能正常出声。
+ */
 export const VoicePlayer: React.FC<VoicePlayerProps> = ({
   audioUri,
   className = '',
@@ -20,73 +33,187 @@ export const VoicePlayer: React.FC<VoicePlayerProps> = ({
 }) => {
   const [isPlaying, setIsPlaying] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
-  // 自动播放被浏览器拦截时，显示跳动提示
+  // 自动播放失败时，显示跳动提示引导用户点击
   const [showPlayHint, setShowPlayHint] = useState(false);
-  const audioRef = useRef<HTMLAudioElement | null>(null);
-  // 记录是否已经尝试自动播放过
-  const hasAutoPlayedRef = useRef(false);
 
-  useEffect(() => {
-    if (audioUri) {
-      audioRef.current = new Audio(audioUri);
-      audioRef.current.addEventListener('ended', () => setIsPlaying(false));
-      audioRef.current.addEventListener('error', () => setIsLoading(false));
-    }
-    return () => {
-      if (audioRef.current) {
-        audioRef.current.pause();
-        audioRef.current = null;
+  // —— Web Audio 播放内核（全部放 ref，避免重渲染打断播放）——
+  const bufferRef = useRef<AudioBuffer | null>(null);
+  const sourceRef = useRef<AudioBufferSourceNode | null>(null);
+  const startedAtRef = useRef(0); // 本次（重新）开始播放时的 ctx.currentTime
+  const offsetRef = useRef(0); // 暂停/恢复时的播放偏移（秒）
+  const playingRef = useRef(false);
+  const hasAutoPlayedRef = useRef(false);
+  const uriRef = useRef(audioUri);
+
+  /** 停止当前 source；suppressEnded=true 表示是手动暂停，不要触发"播放结束"UI */
+  const stopSource = useCallback((suppressEnded: boolean) => {
+    const src = sourceRef.current;
+    if (src) {
+      // 先摘掉 onended，避免 stop() 触发结束回调污染状态
+      src.onended = null;
+      try {
+        src.stop();
+      } catch {
+        /* 未开始或已停止，忽略 */
       }
+      try {
+        src.disconnect();
+      } catch {
+        /* ignore */
+      }
+      sourceRef.current = null;
+    }
+    if (suppressEnded) {
+      playingRef.current = false;
+    }
+  }, []);
+
+  /** 从 offsetRef 位置创建并启动一个新的 BufferSource */
+  const startSource = useCallback((ctx: AudioContext, buffer: AudioBuffer) => {
+    // 防御性：若已有 source（如 StrictMode 双调用竞态），先掐掉避免双重声音
+    if (sourceRef.current) {
+      sourceRef.current.onended = null;
+      try {
+        sourceRef.current.stop();
+      } catch {
+        /* ignore */
+      }
+      sourceRef.current = null;
+    }
+
+    const source = ctx.createBufferSource();
+    source.buffer = buffer;
+    source.connect(ctx.destination);
+    source.onended = () => {
+      // 自然播放完毕（手动暂停走 stopSource(true)，已提前摘回调）
+      if (sourceRef.current === source) sourceRef.current = null;
+      playingRef.current = false;
+      offsetRef.current = 0;
+      setIsPlaying(false);
+    };
+    const startOffset = Math.min(offsetRef.current, Math.max(buffer.duration - 0.01, 0));
+    source.start(0, startOffset);
+    startedAtRef.current = ctx.currentTime;
+    sourceRef.current = source;
+    playingRef.current = true;
+    setIsPlaying(true);
+  }, []);
+
+  /** data URI → AudioBuffer（结果缓存） */
+  const loadBuffer = useCallback(async (uri: string): Promise<AudioBuffer | null> => {
+    const ctx = getAudioContext();
+    if (!ctx) return null;
+    try {
+      const response = await fetch(uri);
+      const arrayBuffer = await response.arrayBuffer();
+      return await ctx.decodeAudioData(arrayBuffer);
+    } catch (error) {
+      console.error('TTS audio decode failed:', error);
+      return null;
+    }
+  }, []);
+
+  /** 播放内核：解锁 context → 确保解码 → resume → 从偏移处开播 */
+  const play = useCallback(async (): Promise<boolean> => {
+    const ctx = getAudioContext();
+    if (!ctx || playingRef.current) return playingRef.current;
+
+    unlockAudio();
+    setIsLoading(true);
+    try {
+      if (!bufferRef.current) {
+        const buffer = await loadBuffer(uriRef.current);
+        if (!buffer) return false;
+        bufferRef.current = buffer;
+      }
+
+      // context 仍挂起（极少数情况，如没有有效手势）则尝试恢复，
+      // 恢复失败就不要静默假播——交回调用方显示手动播放提示
+      if (ctx.state !== 'running') {
+        try {
+          await ctx.resume();
+        } catch {
+          /* ignore */
+        }
+      }
+      if (ctx.state !== 'running') return false;
+
+      startSource(ctx, bufferRef.current);
+      setShowPlayHint(false);
+      return true;
+    } catch (error) {
+      console.error('TTS play failed:', error);
+      return false;
+    } finally {
+      setIsLoading(false);
+    }
+  }, [loadBuffer, startSource]);
+
+  // 切到新音频（或 StrictMode 重挂载）时复位全部播放状态
+  useEffect(() => {
+    uriRef.current = audioUri;
+    bufferRef.current = null;
+    offsetRef.current = 0;
+    playingRef.current = false;
+    hasAutoPlayedRef.current = false;
+    setIsPlaying(false);
+    setShowPlayHint(false);
+
+    return () => {
+      const src = sourceRef.current;
+      if (src) {
+        src.onended = null;
+        try {
+          src.stop();
+        } catch {
+          /* ignore */
+        }
+        try {
+          src.disconnect();
+        } catch {
+          /* ignore */
+        }
+      }
+      sourceRef.current = null;
+      playingRef.current = false;
     };
   }, [audioUri]);
 
-  // 自动播放：当 autoPlay 为 true 且尚未尝试过时，立即尝试播放
+  // 自动播放：音频就绪后立即尝试（此时 context 早已在发送手势中解锁）
   useEffect(() => {
-    if (autoPlay && audioRef.current && !hasAutoPlayedRef.current) {
-      hasAutoPlayedRef.current = true;
-      // 尝试自动播放（浏览器可能拦截有声媒体的自动播放）
-      audioRef.current
-        .play()
-        .then(() => {
-          // 自动播放成功
-          setIsPlaying(true);
-          setShowPlayHint(false);
-        })
-        .catch((err) => {
-          // 自动播放被浏览器策略拦截，显示跳动提示引导用户点击
-          console.warn('Auto play was blocked, showing hint:', err.message);
-          setShowPlayHint(true);
-        })
-        .finally(() => {
-          // 通知父组件清除 shouldAutoPlay 标记
-          if (onAutoPlayDone) onAutoPlayDone();
-        });
-    }
-  }, [autoPlay, onAutoPlayDone]);
+    if (!autoPlay || hasAutoPlayedRef.current) return;
+    hasAutoPlayedRef.current = true;
+
+    let cancelled = false;
+    void play().then((ok) => {
+      if (cancelled) return;
+      if (!ok) setShowPlayHint(true);
+      onAutoPlayDone?.();
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [autoPlay, onAutoPlayDone, play]);
 
   const togglePlay = async () => {
-    if (!audioRef.current || isLoading) return;
+    if (isLoading) return;
+    const ctx = getAudioContext();
 
-    // 用户手动点击后，取消提示动画
-    setShowPlayHint(false);
-
-    if (isPlaying) {
-      audioRef.current.pause();
+    if (playingRef.current) {
+      // 暂停：先记录当前偏移，再停 source
+      if (ctx && bufferRef.current) {
+        offsetRef.current += ctx.currentTime - startedAtRef.current;
+        if (offsetRef.current >= bufferRef.current.duration) {
+          offsetRef.current = 0;
+        }
+      }
+      stopSource(true);
       setIsPlaying(false);
+      setShowPlayHint(false);
     } else {
-      // 如果已经播放结束，从头开始
-      if (audioRef.current.ended) {
-        audioRef.current.currentTime = 0;
-      }
-      try {
-        setIsLoading(true);
-        await audioRef.current.play();
-        setIsPlaying(true);
-      } catch (error) {
-        console.error('Play error:', error);
-      } finally {
-        setIsLoading(false);
-      }
+      // 手动点击是真实手势，解锁后播放；失败则提示
+      const ok = await play();
+      if (!ok) setShowPlayHint(true);
     }
   };
 

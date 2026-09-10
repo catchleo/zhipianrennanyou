@@ -1,9 +1,10 @@
 'use client';
 
-import React, { createContext, useContext, useState, useRef, useCallback } from 'react';
+import React, { createContext, useContext, useState, useRef, useCallback, useEffect } from 'react';
 import { Character, Message, ChatState, ChatContextType } from '@/types/chat';
 import { parseReply, enhanceImagePrompt } from '@/utils/parseReply';
 import { cleanTextForSpeech } from '@/utils/cleanText';
+import { bindAudioUnlock, unlockAudio } from '@/utils/audioUnlock';
 
 const initialChatState: ChatState = {
   character: null,
@@ -17,6 +18,10 @@ const ChatContext = createContext<ChatContextType | undefined>(undefined);
 export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [chatState, setChatState] = useState<ChatState>(initialChatState);
   const isGeneratingRef = useRef(false);
+
+  // 挂载时绑定全局手势监听：用户首次点击/按键即解锁浏览器音频播放，
+  // 保证几十秒后 TTS 返回时自动播放不被 Autoplay Policy 拦截
+  useEffect(() => bindAudioUnlock(), []);
 
   // 生成唯一ID
   const generateId = (prefix: string) => `${prefix}-${Date.now()}-${Math.random().toString(36).substr(2, 9)}`;
@@ -60,6 +65,8 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
     if (!chatState.character || isGeneratingRef.current) return;
     if (!content.trim()) return;
 
+    // 处于点击发送的用户手势链路内，确保 AudioContext 已解锁
+    unlockAudio();
     isGeneratingRef.current = true;
 
     // 1. 添加用户消息
