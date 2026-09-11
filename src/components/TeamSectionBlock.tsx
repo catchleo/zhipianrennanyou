@@ -372,7 +372,7 @@ export function TeamSectionBlock() {
               variant="secondary"
             >
               <Sparkles className="h-3 w-3" aria-hidden />
-              纸片人男友
+              纸片人男朋友
             </Badge>
           </motion.div>
           <motion.h2
